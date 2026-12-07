@@ -2379,12 +2379,14 @@ if(/^familyLearning_v1_[^/]+\/memoryDB\/[^/]+$/.test(path)&&c319obj(a)&&c319obj(
  const stamp=x=>String(x.lastMemoryTestAt||'');
  const state=x=>Object.fromEntries(fields.filter(k=>x[k]!==undefined).map(k=>[k,x[k]]));
  const states=r4union([state(a),state(b),...(a.r4ReviewVariants||[]),...(b.r4ReviewVariants||[])]);
- const winner=r4pick(states,x=>[Number(x.r4ReviewStamp||0),stamp(x),Number(x.state==='weak'),-Number(x.reviewStage||0),-Number(x.v34streak||0)]);
+ const winner=r4pick(states,x=>[Number(x.r4ReviewStamp||0),stamp(x),Number(x.state==='weak'),-Number(x.reviewStage||0),-Number(x.v34streak||0),Number(Number.isSafeInteger(x.v34streak)&&typeof x.v34lastDate==='string')]);
+ // Recover a missing daily-review pair only from an actual snapshot at the same review timestamp.
+ const dailyPair=Number.isSafeInteger(winner.v34streak)&&typeof winner.v34lastDate==='string'?winner:r4pick(states.filter(x=>Number(x.r4ReviewStamp||0)===Number(winner.r4ReviewStamp||0)&&x.state===winner.state&&x.nextReviewAt===winner.nextReviewAt&&Number.isSafeInteger(x.v34streak)&&typeof x.v34lastDate==='string'),x=>[-x.v34streak]);
  const out=Object.create(null);
- for(const k of new Set([...Object.keys(a),...Object.keys(b)])){
+ for(const k of new Set([...Object.keys(a),...Object.keys(b),...(dailyPair?['v34streak','v34lastDate']:[])])){
  if(['__proto__','constructor','prototype','r4baseline','r4attempts','r4ReviewVariants'].includes(k)||r4fields.includes(k))continue;
  
- if(fields.includes(k)){const v=winner[k];if(v!==undefined)out[k]=v;continue;}
+ if(fields.includes(k)){const v=(k==='v34streak'||k==='v34lastDate')?(dailyPair||winner)[k]:winner[k];if(v!==undefined)out[k]=v;continue;}
  if(k==='sentence'||k==='meaning'){const variants=r4union([a[k],b[k],...(a[k==='sentence'?'syncSentenceVariants':'syncMeaningVariants']||[]),...(b[k==='sentence'?'syncSentenceVariants':'syncMeaningVariants']||[])].filter(x=>typeof x==='string'&&x));out[k]=variants[0]||'';continue;}
  if(k==='syncSentenceVariants'||k==='syncMeaningVariants')continue;
  const v=c319merge(a[k],b[k],base?.[k],path+'/'+k,conflicts);if(v!==undefined)out[k]=v;
