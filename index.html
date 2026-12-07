@@ -2357,6 +2357,27 @@ function r4canonical(x){return JSON.stringify(x,(_,v)=>c319obj(v)?Object.fromEnt
 function r4union(xs){return [...new Map(xs.map(x=>[r4canonical(x),x])).entries()].sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0).map(x=>x[1])}
 function r4pick(xs,rank){return xs.slice().sort((a,b)=>{const aa=rank(a),bb=rank(b);for(let i=0;i<aa.length;i++){if(aa[i]!==bb[i])return aa[i]<bb[i]?-1:1}return r4canonical(a)<r4canonical(b)?-1:r4canonical(a)>r4canonical(b)?1:0}).pop()}
 function r4variants(a,b,key,rank){const strip=x=>Object.fromEntries(Object.entries(x).filter(([k])=>k!==key));const all=r4union([strip(a),strip(b),...(a[key]||[]),...(b[key]||[])]);const winner=r4pick(all,rank);return {...winner,[key]:all.filter(x=>!c322equal(x,winner))}}
+function r4taskMerge(a,b){
+ const key='syncTaskVariants',strip=d=>Object.fromEntries(Object.entries(d).filter(([k])=>k!==key));
+ const score=d=>[ [d.today,...(d.ahead||[])].reduce((n,t)=>n+Object.keys(t?.answers||{}).length,0), Number(d.syncEditedAt||0)];
+ const signature=d=>r4canonical([d.today?.questions,d.today?.items,d.ahead]);
+ function project(raw){
+  const groups=new Map();
+  for(const d of raw){const sig=d.today?.questions?signature(d):r4canonical(d);if(!groups.has(sig))groups.set(sig,[]);groups.get(sig).push(d)}
+  const merged=[...groups.values()].map(ds=>{
+   const best=r4pick(ds,score);if(!best.today?.questions)return best;
+   const answers={};
+   // Same question set: preserve every answered index. Latest actual snapshot wins only for contradictory answers.
+   const ordered=ds.slice().sort((x,y)=>Number(x.syncEditedAt||0)-Number(y.syncEditedAt||0)||(r4canonical(x)<r4canonical(y)?-1:r4canonical(x)>r4canonical(y)?1:0));
+   for(const d of ordered)Object.assign(answers,d.today.answers||{});
+   return {...best,today:{...best.today,answers},syncEditedAt:Math.max(...ds.map(d=>Number(d.syncEditedAt||0)))};
+  });
+  return r4pick(merged,score);
+ }
+ function originals(d){const current=strip(d),history=r4union((d[key]||[]).map(strip));return history.length&&c322equal(project(history),current)?history:[...history,current]}
+ const raw=r4union([...originals(a),...originals(b)]),winner=project(raw);
+ return {...winner,[key]:raw};
+}
 function c319merge(a,b,base,path,conflicts){if(c322equal(a,b))return a;
 if(/^familyLearning_v1_[^/]+\/v3settings$/.test(path)&&c319obj(a)&&c319obj(b)){if(c322equal(a,base))return b;if(c322equal(b,base))return a;return r4pick([a,b],x=>[Number(x.syncEditedAt||0)]);}
 // Sync-only: these fields represent the latest completed lesson/review date.
@@ -2370,7 +2391,7 @@ if(/^familyLearning_v1_[^/]+\/v313ranges\/[^/]+$/.test(path)&&c319obj(a)&&c319ob
  const history=r4union([...a.history,...b.history]).sort((x,y)=>Number(y.time||0)-Number(x.time||0)|| (r4canonical(x)<r4canonical(y)?-1:1));return {...r4pick([a,b],x=>[Number(x.history[0]?.time||0)]),last:history[0]?.range||a.last,history};}
 // Preserve task snapshots as a unit: question indexes must never be merged across different tasks.
 if(/^familyLearning_v1_[^/]+\/v34days\/[^/]+$/.test(path)&&c319obj(a)&&c319obj(b)){
- return r4variants(a,b,'syncTaskVariants',d=>{const t=d.today||{};return [Object.keys(t.answers||{}).length,Number(d.syncEditedAt||0)]});
+ return r4taskMerge(a,b);
 }
 
 // Merge review state as a coherent record, not independent scalar maxima.
